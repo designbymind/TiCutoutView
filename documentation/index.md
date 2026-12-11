@@ -1,4 +1,4 @@
-# TiCutoutView 0.3.0 API
+# TiCutoutView 0.4.0 API
 
 ## `createView(properties)`
 
@@ -6,13 +6,17 @@ Creates a Titanium container backed by one native UIKit shape. Standard Titanium
 
 The same circular or rectangular path controls the material, border, drop shadow, optional child clipping, and shape-aware hit testing. See the project `README.md` for the full property table and shape, placement, and material constants.
 
+Set `avatarNotch: true` with a circular cutout and one of the four corner placements. Set `cutoutRadius` to the avatar radius and `cutoutGap` to the additional clearance. `cutoutSmoothing` sets the rounding radius at both joins.
+
 ## `animateCutout(options)`
 
 Animates any combination of:
 
 - `cutoutPlacement`
 - `cutoutShape`
+- `avatarNotch`
 - `cutoutRadius`
+- `cutoutGap`
 - `cutoutSize`
 - `cutoutCornerRadius`
 - `cutoutCenterOffset`
@@ -26,6 +30,6 @@ Animation controls are `duration` and `delay` in milliseconds, `timing`, `dampin
 Events:
 
 - `cutoutanimationstart`: contains the requested `options`
-- `cutoutanimationcomplete`: contains `finished`, `cutoutPlacement`, `cutoutShape`, `cutoutRadius`, `cutoutSize`, `cutoutCornerRadius`, `cutoutCenterOffset`, `cutoutSmoothing`, and `cutoutAlignment`
+- `cutoutanimationcomplete` includes `finished`, `cutoutPlacement`, `cutoutShape`, `avatarNotch`, `cutoutRadius`, `cutoutGap`, `cutoutSize`, `cutoutCornerRadius`, `cutoutCenterOffset`, `cutoutSmoothing`, and `cutoutAlignment`.
 
 Directly setting animated geometry, or starting a replacement animation, cancels the active animation and emits a completion event with `finished: false`.

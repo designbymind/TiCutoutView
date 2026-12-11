@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name         = "TiCutoutView"
-  s.version      = "0.3.0"
+  s.version      = "0.4.0"
   s.summary      = "A shape-aware cutout container for Titanium iOS."
 
   s.description  = <<-DESC

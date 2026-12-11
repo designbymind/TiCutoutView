@@ -172,53 +172,39 @@ private struct TiCutoutviewCornerRadii {
 private struct TiCutoutviewShapeState {
   var placement: TiCutoutviewPlacement = .bottomLeft
   var shape: TiCutoutviewShape = .circle
+  var avatarNotch = false
   var radius: CGFloat = 54
+  var gap: CGFloat = 6
   var size = CGSize(width: 108, height: 108)
   var cornerRadius: CGFloat = 0
   var centerOffset = CGPoint.zero
   var smoothing: CGFloat = 12
   var alignment: CGFloat = 0.5
 
+  var usesAvatarNotch: Bool {
+    return avatarNotch && placement.isCorner && shape == .circle
+  }
+
   func interpolated(to target: TiCutoutviewShapeState, progress: CGFloat)
     -> TiCutoutviewShapeState
   {
     let amount = progress
 
-    if placement != target.placement || shape != target.shape {
-      if amount < 0.5 {
-        let phase = amount * 2
-        return TiCutoutviewShapeState(
-          placement: placement,
-          shape: shape,
-          radius: radius + (0 - radius) * phase,
-          size: CGSize(
-            width: size.width + (0 - size.width) * phase,
-            height: size.height + (0 - size.height) * phase
-          ),
-          cornerRadius: cornerRadius + (0 - cornerRadius) * phase,
-          centerOffset: centerOffset,
-          smoothing: smoothing + (0 - smoothing) * phase,
-          alignment: alignment
-        )
-      }
-
-      let phase = (amount - 0.5) * 2
-      return TiCutoutviewShapeState(
-        placement: target.placement,
-        shape: target.shape,
-        radius: target.radius * phase,
-        size: CGSize(width: target.size.width * phase, height: target.size.height * phase),
-        cornerRadius: target.cornerRadius * phase,
-        centerOffset: target.centerOffset,
-        smoothing: target.smoothing * phase,
-        alignment: target.alignment
-      )
+    if placement != target.placement || shape != target.shape
+      || usesAvatarNotch != target.usesAvatarNotch
+    {
+      return amount < 0.5 ? scaled(by: 1 - amount * 2) : target.scaled(by: (amount - 0.5) * 2)
     }
 
+    // Let the visible gap close along with the avatar radius at a zero-radius endpoint.
+    let startGap = usesAvatarNotch && radius <= 0.01 ? 0 : gap
+    let targetGap = target.usesAvatarNotch && target.radius <= 0.01 ? 0 : target.gap
     return TiCutoutviewShapeState(
       placement: target.placement,
       shape: target.shape,
+      avatarNotch: target.avatarNotch,
       radius: radius + (target.radius - radius) * amount,
+      gap: startGap + (targetGap - startGap) * amount,
       size: CGSize(
         width: size.width + (target.size.width - size.width) * amount,
         height: size.height + (target.size.height - size.height) * amount
@@ -231,6 +217,16 @@ private struct TiCutoutviewShapeState {
       smoothing: smoothing + (target.smoothing - smoothing) * amount,
       alignment: alignment + (target.alignment - alignment) * amount
     )
+  }
+
+  private func scaled(by scale: CGFloat) -> TiCutoutviewShapeState {
+    var state = self
+    state.radius *= scale
+    state.gap *= scale
+    state.size = CGSize(width: size.width * scale, height: size.height * scale)
+    state.cornerRadius *= scale
+    state.smoothing *= scale
+    return state
   }
 }
 
@@ -268,7 +264,7 @@ class TiCutoutviewViewProxy: TiViewProxy {
 
     for key in [
       "cutoutPlacement", "cutoutShape", "cutoutRadius", "cutoutSize", "cutoutCornerRadius",
-      "cutoutCenterOffset", "cutoutSmoothing", "cutoutAlignment",
+      "cutoutCenterOffset", "cutoutSmoothing", "cutoutAlignment", "avatarNotch", "cutoutGap",
     ] {
       if let propertyValue = options[key] {
         replaceValue(propertyValue, forKey: key, notification: false)
@@ -484,6 +480,22 @@ class TiCutoutviewView: TiUIView {
   }
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
+  @objc(setAvatarNotch_:)
+  func setAvatarNotch_(_ value: Any?) {
+    cancelCutoutAnimation(notify: true)
+    shapeState.avatarNotch = TiUtils.boolValue(value, def: false)
+    updateShape()
+  }
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  @objc(setCutoutGap_:)
+  func setCutoutGap_(_ value: Any?) {
+    cancelCutoutAnimation(notify: true)
+    shapeState.gap = max(0, CGFloat(TiUtils.doubleValue(value, def: 6)))
+    updateShape()
+  }
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
   @objc(setCutoutShape_:)
   func setCutoutShape_(_ value: Any?) {
     cancelCutoutAnimation(notify: true)
@@ -652,6 +664,12 @@ class TiCutoutviewView: TiUIView {
     }
     if let radius = options["cutoutRadius"] ?? options["radius"] {
       target.radius = max(0, CGFloat(TiUtils.doubleValue(radius, def: Double(target.radius))))
+    }
+    if let avatarNotch = options["avatarNotch"] {
+      target.avatarNotch = TiUtils.boolValue(avatarNotch, def: target.avatarNotch)
+    }
+    if let gap = options["cutoutGap"] {
+      target.gap = max(0, CGFloat(TiUtils.doubleValue(gap, def: Double(target.gap))))
     }
     if let size = options["cutoutSize"] ?? options["size"] {
       target.size = tiCutoutviewSize(size, fallback: target.size)
@@ -830,7 +848,9 @@ class TiCutoutviewView: TiUIView {
       "finished": finished,
       "cutoutPlacement": shapeState.placement.rawValue,
       "cutoutShape": shapeState.shape.rawValue,
+      "avatarNotch": shapeState.avatarNotch,
       "cutoutRadius": shapeState.radius,
+      "cutoutGap": shapeState.gap,
       "cutoutSize": ["width": shapeState.size.width, "height": shapeState.size.height],
       "cutoutCornerRadius": shapeState.cornerRadius,
       "cutoutCenterOffset": ["x": shapeState.centerOffset.x, "y": shapeState.centerOffset.y],
@@ -989,6 +1009,8 @@ class TiCutoutviewView: TiUIView {
     )
     let path: UIBezierPath
     switch state.shape {
+    case .circle where state.usesAvatarNotch:
+      path = makeCanonicalAvatarNotchPath(in: rect, state: state, radii: canonicalRadii)
     case .circle:
       path = makeCanonicalBottomLeftCornerPath(
         in: rect,
@@ -1164,6 +1186,75 @@ class TiCutoutviewView: TiUIView {
       ),
       controlPoint2: CGPoint(x: leftShoulder.x, y: leftShoulder.y + shoulderControl)
     )
+
+    path.addLine(to: CGPoint(x: 0, y: topLeft))
+    addTopLeftCorner(to: path, radius: topLeft)
+    path.close()
+    return path
+  }
+
+  private func makeCanonicalAvatarNotchPath(
+    in rect: CGRect,
+    state: TiCutoutviewShapeState,
+    radii: TiCutoutviewCornerRadii
+  ) -> UIBezierPath {
+    let width = rect.width
+    let height = rect.height
+    let maximumCornerRadius = min(width, height) / 2
+    let topLeft = min(radii.topLeft, maximumCornerRadius)
+    let topRight = min(radii.topRight, maximumCornerRadius)
+    let bottomRight = min(radii.bottomRight, maximumCornerRadius)
+
+    let avatarRadius = state.radius
+    let gap = max(0, state.gap)
+    let available = min(width - bottomRight, height - topLeft)
+    guard 2 * avatarRadius + gap <= available else {
+      return makeRoundedRectPath(in: rect, radii: radii)
+    }
+
+    // The two shoulder circles are tangent to the notch circle and to their
+    // respective panel edges. Reduce both shoulder radii equally when space is tight.
+    let cutoutRadius = avatarRadius + gap
+    let availableReach = available - avatarRadius
+    let maximumSmoothing = max(0, (availableReach * availableReach / (avatarRadius + cutoutRadius) - gap) / 2)
+    let smoothing = min(max(0, state.smoothing), avatarRadius, maximumSmoothing)
+    let reach = sqrt((gap + 2 * smoothing) * (avatarRadius + cutoutRadius))
+    let joinAngle = atan2(avatarRadius - smoothing, reach)
+    let shoulder = avatarRadius + reach
+
+    let path = UIBezierPath()
+    path.move(to: CGPoint(x: topLeft, y: 0))
+    path.addLine(to: CGPoint(x: width - topRight, y: 0))
+    addTopRightCorner(to: path, width: width, radius: topRight)
+    path.addLine(to: CGPoint(x: width, y: height - bottomRight))
+    addBottomRightCorner(to: path, width: width, height: height, radius: bottomRight)
+    path.addLine(to: CGPoint(x: shoulder, y: height))
+
+    if smoothing > 0 {
+      path.addArc(
+        withCenter: CGPoint(x: shoulder, y: height - smoothing),
+        radius: smoothing,
+        startAngle: .pi / 2,
+        endAngle: joinAngle + .pi,
+        clockwise: true
+      )
+    }
+    path.addArc(
+      withCenter: CGPoint(x: avatarRadius, y: height - avatarRadius),
+      radius: cutoutRadius,
+      startAngle: joinAngle,
+      endAngle: -.pi / 2 - joinAngle,
+      clockwise: false
+    )
+    if smoothing > 0 {
+      path.addArc(
+        withCenter: CGPoint(x: smoothing, y: height - shoulder),
+        radius: smoothing,
+        startAngle: .pi / 2 - joinAngle,
+        endAngle: .pi,
+        clockwise: true
+      )
+    }
 
     path.addLine(to: CGPoint(x: 0, y: topLeft))
     addTopLeftCorner(to: path, radius: topLeft)
